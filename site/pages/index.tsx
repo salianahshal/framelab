@@ -387,83 +387,108 @@ export default function Home() {
               </ol>
             </section>
 
-            {/* Agents / MCP */}
-            <section
-              id="agents"
-              aria-labelledby="agents-heading"
-              className={`relative border-b ${seam} px-5 py-20 sm:px-8`}
-            >
-              <Tick className="right-2 top-2" />
+            {/* Agents / MCP — one edit, told as the wire sees it. */}
+            <section id="agents" aria-labelledby="agents-heading" className={`border-b ${seam}`}>
+              <div className={`relative border-b ${seam} px-5 py-16 sm:px-8 sm:py-20`}>
+                <Tick className="right-2 top-2" />
+                <Eyebrow>Agents · MCP</Eyebrow>
+                <h2
+                  id="agents-heading"
+                  className="mt-5 max-w-xl text-3xl font-medium leading-tight tracking-[-0.02em] text-white sm:text-4xl"
+                >
+                  Your agent stops{' '}
+                  <span className="font-serif italic text-cream-100">guessing.</span>
+                </h2>
+                <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-offgray-300">
+                  Over MCP, Claude Code or Cursor gets the two things it cannot
+                  work out alone: the element you are pointing at, and the
+                  design system you actually have.
+                </p>
+              </div>
 
-              <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-14">
-                <div>
-                  <Eyebrow>Agents · MCP</Eyebrow>
-                  <h2
-                    id="agents-heading"
-                    className="mt-5 max-w-xl text-3xl font-medium leading-tight tracking-[-0.02em] text-white sm:text-4xl"
-                  >
-                    Your agent gets the{' '}
-                    <span className="font-serif italic text-cream-100">same guardrails.</span>
-                  </h2>
-                  <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-offgray-300">
-                    Framelab ships an MCP server with seventeen tools, so Claude
-                    Code, Cursor, Continue or Windsurf edit through the same
-                    validated path the canvas uses — instead of guessing at
-                    class strings.
+              <ol className="grid grid-cols-1 gap-px bg-offgray-900 md:grid-cols-3">
+                <li className="bg-surface px-6 py-8">
+                  <div className="flex items-baseline justify-between">
+                    <h3 className="text-[15px] font-medium tracking-tight text-white">
+                      You point
+                    </h3>
+                    <span className="font-mono text-[11px] tabular-nums text-offgray-600">01</span>
+                  </div>
+                  <div className="mt-5 space-y-1.5 font-mono text-[12px] leading-relaxed">
+                    <p className="text-offgray-500">
+                      <span className="text-offgray-200">you</span> · click the hero button
+                    </p>
+                    <p className="text-offgray-300">&ldquo;make this brand-coloured&rdquo;</p>
+                  </div>
+                  <p className="mt-5 text-[13px] leading-relaxed text-offgray-400">
+                    No file paths, no grepping, no &ldquo;which of the four
+                    buttons did you mean?&rdquo;
                   </p>
-                  <ul className="mt-6 max-w-xl space-y-4 text-[14px] leading-relaxed text-offgray-400">
-                    <li>
-                      <code className="font-mono text-[13px] text-ember-light">get_selection</code>{' '}
-                      answers &ldquo;what is the user pointing at?&rdquo;. Click an element,
-                      then say &ldquo;make this bigger&rdquo; — no file paths, no grepping, no
-                      guessing which of the four buttons you meant.
-                    </li>
-                    <li>
-                      <code className="font-mono text-[13px] text-ember-light">update_styles</code>{' '}
-                      validates every value against your design system. A model
-                      that writes <code className="font-mono text-[13px] text-offgray-200">bg-embr</code>{' '}
-                      gets a correction, not a class Tailwind silently drops —
-                      it proposes values while Framelab renders the class.
-                    </li>
-                  </ul>
-                  <a
-                    href={`${REPO}/blob/main/packages/cli/MCP.md`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`mt-8 inline-flex min-h-[44px] items-center font-mono text-[13px] text-offgray-200 underline decoration-offgray-700 underline-offset-4 transition-colors duration-150 hover:text-white motion-reduce:transition-none ${focusRing}`}
-                  >
-                    Setup and the full tool reference →
-                    <span className="sr-only"> (opens in a new tab)</span>
-                  </a>
-                </div>
+                </li>
 
-                {/* One edit, as the wire sees it. */}
-                <div aria-hidden="true" className={`self-start border ${seam} bg-offgray-1000`}>
-                  <div className={`flex items-center gap-3 border-b ${seam} px-3 py-2`}>
-                    <span className="font-mono text-[11px] text-offgray-500">
-                      claude code — connected to framelab mcp
-                    </span>
+                <li className="bg-surface px-6 py-8">
+                  <div className="flex items-baseline justify-between">
+                    <h3 className="text-[15px] font-medium tracking-tight text-white">
+                      The agent sees
+                    </h3>
+                    <span className="font-mono text-[11px] tabular-nums text-offgray-600">02</span>
                   </div>
-                  <div className="space-y-3 px-4 py-5 font-mono text-[12px] leading-relaxed sm:px-5">
-                    <p className="text-offgray-500">
-                      <span className="text-offgray-300">you</span> · clicks the hero button —
-                      &ldquo;make this brand-coloured&rdquo;
-                    </p>
+                  <div className="mt-5 space-y-1.5 font-mono text-[12px] leading-relaxed">
                     <p className="text-offgray-400">
-                      <span className="text-ember-light">agent</span> → get_selection
+                      <span className="text-ember-light">→</span> get_selection
                     </p>
-                    <p className="text-offgray-500">
-                      ← pages/index.tsx:42 · {'<button>'} · breakpoint md: open
-                    </p>
-                    <p className="text-offgray-400">
-                      <span className="text-ember-light">agent</span> → update_styles({'{'}{' '}
-                      background: &quot;brand&quot; {'}'})
-                    </p>
-                    <p className="text-accent">
-                      ✓ validated against your theme — wrote bg-brand
-                    </p>
+                    <p className="text-offgray-500">← pages/index.tsx:42</p>
+                    <p className="text-offgray-500">← {'<button>'} · md: open</p>
                   </div>
-                </div>
+                  <p className="mt-5 text-[13px] leading-relaxed text-offgray-400">
+                    The exact line, the parsed classes, and the breakpoint you
+                    have open in the inspector.
+                  </p>
+                </li>
+
+                <li className="bg-surface px-6 py-8">
+                  <div className="flex items-baseline justify-between">
+                    <h3 className="text-[15px] font-medium tracking-tight text-white">
+                      Framelab refuses to guess
+                    </h3>
+                    <span className="font-mono text-[11px] tabular-nums text-offgray-600">03</span>
+                  </div>
+                  <div className="mt-5 space-y-1.5 font-mono text-[12px] leading-relaxed">
+                    <p className="text-offgray-400">
+                      <span className="text-ember-light">→</span> update_styles(&quot;embr&quot;)
+                    </p>
+                    <p className="text-red-400/80">✗ not in your palette — ember?</p>
+                    <p className="text-offgray-400">
+                      <span className="text-ember-light">→</span> update_styles(&quot;ember&quot;)
+                    </p>
+                    <p className="text-accent">✓ wrote bg-ember</p>
+                  </div>
+                  <p className="mt-5 text-[13px] leading-relaxed text-offgray-400">
+                    The model proposes values; Framelab renders the class.
+                    Nothing lands that Tailwind would silently drop.
+                  </p>
+                </li>
+              </ol>
+
+              <div className={`flex flex-wrap items-baseline gap-x-4 gap-y-2 border-t ${seam} px-5 py-5 sm:px-8`}>
+                <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.16em] text-offgray-600">
+                  17 tools
+                </span>
+                <p className="min-w-0 flex-1 font-mono text-[11px] leading-relaxed text-offgray-500">
+                  get_selection · find_elements · list_design_tokens ·
+                  update_styles · update_text · update_attribute ·
+                  duplicate_element · find_drift · fix_drift · get_diff ·
+                  commit · snapshot <span className="text-offgray-700">+ 5 more</span>
+                </p>
+                <a
+                  href={`${REPO}/blob/main/packages/cli/MCP.md`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`shrink-0 font-mono text-[12px] text-offgray-200 underline decoration-offgray-700 underline-offset-4 transition-colors duration-150 hover:text-white motion-reduce:transition-none ${focusRing}`}
+                >
+                  MCP.md →
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
               </div>
             </section>
 
