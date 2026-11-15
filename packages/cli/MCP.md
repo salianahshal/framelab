@@ -94,6 +94,7 @@ The file changes byte-surgically. A clean conventional-commits-style commit land
 | `list_design_tokens` | Project's `tailwind.config` tokens (colors, spacing, etc.) |
 | `update_styles` | Edit Tailwind classes via structured props, base or per-variant |
 | `update_text` | Replace an element's text content |
+| `update_attribute` | Set, replace or remove `src`, `href`, `alt`, `title`, `placeholder`, `aria-label`, `target`, `rel` |
 | `move_sibling` | Reorder siblings (same parent only) |
 | `duplicate_element` | Copy an element in as its next sibling |
 | `delete_element` | Remove an element and its children, returning how to restore it |
@@ -102,6 +103,7 @@ The file changes byte-surgically. A clean conventional-commits-style commit land
 | `fix_drift` | Replace those hardcoded values with the tokens |
 | `commit` | Atomic git commit with the given message |
 | `get_diff` | Current pending git diff |
+| `snapshot` | PNG screenshot of an element or route, returned inline |
 
 Each tool returns structured JSON the AI can reason over. See
 `packages/cli/src/mcp.js` for full input/output schemas.

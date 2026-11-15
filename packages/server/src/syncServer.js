@@ -336,6 +336,7 @@ function createSyncServer(options = {}) {
         helper: el.classNameHelper,
         textContent: el.textContent,
         textKind: el.textKind,
+        attrs: el.attrs || [],
         props: el.props ? el.props.props : null,
         variants: el.props ? el.props.variants : [],
         variantProps: el.props ? el.props.variantProps : {},
@@ -686,6 +687,25 @@ function createSyncServer(options = {}) {
       const r = astEngine.updateTextContent(filePath, body.elementId, body.textContent, lookup);
       if (!r.ok) return { status: 409, payload: { error: r.reason, detail: r.detail } };
       applied.textContent = body.textContent;
+    }
+
+    // Attribute patch: { src: "/hero.png", alt: null } sets src and removes
+    // alt. Each write re-reads the file, and the stable key carries identity
+    // across the offsets the previous write moved.
+    if (body.attributes && typeof body.attributes === 'object' && !Array.isArray(body.attributes)) {
+      const appliedAttrs = {};
+      const previousAttrs = {};
+      for (const [name, value] of Object.entries(body.attributes)) {
+        const next = value === null || value === undefined ? null : String(value);
+        const r = astEngine.updateAttribute(filePath, body.elementId, name, next, lookup);
+        if (!r.ok) return { status: 409, payload: { error: r.reason, detail: r.detail } };
+        appliedAttrs[name] = next;
+        previousAttrs[name] = r.previous === undefined ? null : r.previous;
+      }
+      if (Object.keys(appliedAttrs).length) {
+        applied.attributes = appliedAttrs;
+        applied.previousAttributes = previousAttrs;
+      }
     }
 
     const wantsClassName =

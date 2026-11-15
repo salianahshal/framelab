@@ -574,6 +574,149 @@ test('a duplicated element with a cn() className stays editable', () => {
 
 // ---------------------------------------------------------------------------
 
+console.log('\n=== attributes ===');
+
+test('allowlisted string attributes are reported with the element', () => {
+  withFile('export default () => <img src="/hero.png" alt="Hero" className="w-full" />;\n', (file) => {
+    const el = find(file, 'img');
+    assert.deepStrictEqual(el.attrs, [
+      { name: 'src', value: '/hero.png', kind: 'string', editable: true },
+      { name: 'alt', value: 'Hero', kind: 'string', editable: true },
+    ]);
+  });
+});
+
+test('an expression attribute is reported locked, not hidden', () => {
+  withFile('export default ({hero}) => <img src={hero} alt="Hero" />;\n', (file) => {
+    const el = find(file, 'img');
+    const src = el.attrs.find((a) => a.name === 'src');
+    assert.strictEqual(src.kind, 'expression');
+    assert.strictEqual(src.editable, false);
+    assert.strictEqual(el.attrs.find((a) => a.name === 'alt').editable, true);
+  });
+});
+
+test('updateAttribute replaces only the value and nothing else', () => {
+  const src = 'export default () => <a className="underline" href="/old" target="_blank">Go</a>;\n';
+  withFile(src, (file) => {
+    const el = find(file, 'a');
+    const res = ast.updateAttribute(file, el.framelabId, 'href', '/new');
+    assert.ok(res.ok, JSON.stringify(res));
+    assert.strictEqual(res.previous, '/old');
+    const after = fs.readFileSync(file, 'utf8');
+    assert.strictEqual(after, src.replace('"/old"', '"/new"'));
+  });
+});
+
+test('a value containing a double quote picks a quote style that parses', () => {
+  withFile('export default () => <img src="/a.png" alt="x" />;\n', (file) => {
+    const el = find(file, 'img');
+    const res = ast.updateAttribute(file, el.framelabId, 'alt', 'The "big" one');
+    assert.ok(res.ok, JSON.stringify(res));
+    const again = find(file, 'img');
+    assert.strictEqual(again.attrs.find((a) => a.name === 'alt').value, 'The "big" one');
+  });
+});
+
+test('a missing attribute is added after the tag name', () => {
+  withFile('export default () => <img src="/a.png" />;\n', (file) => {
+    const el = find(file, 'img');
+    const res = ast.updateAttribute(file, el.framelabId, 'alt', 'A thing');
+    assert.ok(res.ok && res.added, JSON.stringify(res));
+    assert.ok(fs.readFileSync(file, 'utf8').includes('<img alt="A thing" src="/a.png" />'));
+  });
+});
+
+test('null removes the attribute along with the whitespace that introduced it', () => {
+  withFile('export default () => <a href="/x" target="_blank" rel="noopener">Go</a>;\n', (file) => {
+    const el = find(file, 'a');
+    const res = ast.updateAttribute(file, el.framelabId, 'target', null);
+    assert.ok(res.ok && res.removed, JSON.stringify(res));
+    assert.strictEqual(res.previous, '_blank');
+    assert.ok(fs.readFileSync(file, 'utf8').includes('<a href="/x" rel="noopener">Go</a>'));
+  });
+});
+
+test('removing an attribute on its own line leaves no blank line', () => {
+  const src = `export default () => (
+  <img
+    src="/a.png"
+    alt="Hero"
+    className="w-full"
+  />
+);
+`;
+  withFile(src, (file) => {
+    const el = find(file, 'img');
+    const res = ast.updateAttribute(file, el.framelabId, 'alt', null);
+    assert.ok(res.ok, JSON.stringify(res));
+    const after = fs.readFileSync(file, 'utf8');
+    assert.ok(!/\n\s*\n\s*className/.test(after), `blank line left behind:\n${after}`);
+    assert.ok(after.includes('src="/a.png"') && after.includes('className="w-full"'));
+  });
+});
+
+test('removing an attribute that is not there is a no-op, not an error', () => {
+  withFile('export default () => <img src="/a.png" />;\n', (file) => {
+    const el = find(file, 'img');
+    const res = ast.updateAttribute(file, el.framelabId, 'alt', null);
+    assert.ok(res.ok && res.noChange, JSON.stringify(res));
+  });
+});
+
+test('an expression value is refused, not overwritten', () => {
+  const src = 'export default ({hero}) => <img src={hero} />;\n';
+  withFile(src, (file) => {
+    const el = find(file, 'img');
+    const res = ast.updateAttribute(file, el.framelabId, 'src', '/static.png');
+    assert.strictEqual(res.ok, false);
+    assert.strictEqual(res.reason, 'attribute-not-static');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), src);
+  });
+});
+
+test('attributes off the allowlist are refused by name', () => {
+  const src = 'export default () => <button onClick={go}>Go</button>;\n';
+  withFile(src, (file) => {
+    const el = find(file, 'button');
+    const res = ast.updateAttribute(file, el.framelabId, 'onClick', 'evil()');
+    assert.strictEqual(res.ok, false);
+    assert.strictEqual(res.reason, 'attribute-not-editable');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), src);
+  });
+});
+
+test('a string in an expression container is edited in place', () => {
+  withFile("export default () => <a href={'/old'}>Go</a>;\n", (file) => {
+    const el = find(file, 'a');
+    const res = ast.updateAttribute(file, el.framelabId, 'href', '/new');
+    assert.ok(res.ok, JSON.stringify(res));
+    assert.ok(fs.readFileSync(file, 'utf8').includes('href={"/new"}'));
+  });
+});
+
+test('hyphenated names like aria-label work end to end', () => {
+  withFile('export default () => <button aria-label="Close">×</button>;\n', (file) => {
+    const el = find(file, 'button');
+    assert.strictEqual(el.attrs[0].name, 'aria-label');
+    const res = ast.updateAttribute(file, el.framelabId, 'aria-label', 'Dismiss');
+    assert.ok(res.ok, JSON.stringify(res));
+    assert.ok(fs.readFileSync(file, 'utf8').includes('aria-label="Dismiss"'));
+  });
+});
+
+test('getAttributes answers for one element', () => {
+  withFile('export default () => <a href="/x" title="Go home">Go</a>;\n', (file) => {
+    const el = find(file, 'a');
+    const res = ast.getAttributes(file, el.framelabId);
+    assert.ok(res.found);
+    assert.strictEqual(res.tagName, 'a');
+    assert.deepStrictEqual(res.attributes.map((a) => a.name), ['href', 'title']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
 console.log(`\n${passed}/${passed + failed} astEngine tests passed`);
 try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
 if (failed) {

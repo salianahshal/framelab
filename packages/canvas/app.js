@@ -166,6 +166,7 @@ const state = {
   variantState: '',
   pendingEdits: [],
   pendingText: undefined,
+  pendingAttrs: {},
   editTimer: null,
   undoStack: [],
   redoStack: [],
@@ -1148,12 +1149,30 @@ function queueText(text) {
   state.editTimer = setTimeout(flushEdits, 320);
 }
 
+function queueAttr(name, value) {
+  state.pendingAttrs[name] = value;
+  // Optimistic local update, mirroring queueEdit; the server snapshot that
+  // follows is authoritative.
+  const el = state.selected;
+  if (el) {
+    el.attrs = el.attrs || [];
+    const existing = el.attrs.find((a) => a.name === name);
+    if (existing) existing.value = value;
+    else if (value !== null) el.attrs.push({ name, value, kind: 'string', editable: true });
+  }
+  clearTimeout(state.editTimer);
+  state.editTimer = setTimeout(flushEdits, 320);
+}
+
 async function flushEdits() {
   const edits = state.pendingEdits;
   const text = state.pendingText;
+  const attrs = state.pendingAttrs;
   state.pendingEdits = [];
   state.pendingText = undefined;
-  if (!edits.length && text === undefined) return;
+  state.pendingAttrs = {};
+  const hasAttrs = Object.keys(attrs).length > 0;
+  if (!edits.length && text === undefined && !hasAttrs) return;
 
   const el = state.selected;
   if (!el) return;
@@ -1169,6 +1188,7 @@ async function flushEdits() {
     };
     if (edits.length) payload.edits = edits;
     if (text !== undefined) payload.textContent = text;
+    if (hasAttrs) payload.attributes = attrs;
 
     const res = await api('POST', '/update', payload);
     const applied = res.applied || {};
@@ -1183,11 +1203,15 @@ async function flushEdits() {
       textContent: applied.textContent !== undefined
         ? { before: before.textContent || '', after: applied.textContent }
         : null,
+      attributes: applied.attributes !== undefined
+        ? { before: applied.previousAttributes || {}, after: applied.attributes }
+        : null,
     });
 
     if (UI.autoCommit) {
       if (edits.length) await maybeAutoCommit('style', { filePath, tagName: el.tagName, line: el.line, changes: edits });
       if (text !== undefined) await maybeAutoCommit('text', { filePath, tagName: el.tagName, line: el.line, text });
+      if (hasAttrs) await maybeAutoCommit('attr', { filePath, tagName: el.tagName, line: el.line, attrs });
     }
   } catch (err) {
     const message = explainUpdateError(err);
@@ -1211,6 +1235,9 @@ function explainUpdateError(err) {
     'has-nested-element-children': 'This element wraps other elements. Select a child to edit its text.',
     'self-closing-element': 'A self-closing element has no text to edit.',
     'element-not-found': 'That element is no longer in the file. Reload the preview.',
+    'attribute-not-static':
+      'This attribute is set from an expression Framelab cannot rewrite safely. Edit it in your editor.',
+    'attribute-not-editable': 'That attribute is not on Framelab\'s editable list.',
     'would-not-parse': 'That change would have broken the file, so it was not written.',
     'path outside project root': 'That file is outside the watched project.',
     'cannot-duplicate-root':
@@ -1327,18 +1354,28 @@ function pushUndo(entry) {
     renderHistoryButtons();
     return;
   }
-  if (!entry.className && !entry.textContent) return;
+  if (!entry.className && !entry.textContent && !entry.attributes) return;
   if (entry.className && entry.className.before === entry.className.after) entry.className = null;
   if (entry.textContent && entry.textContent.before === entry.textContent.after) entry.textContent = null;
-  if (!entry.className && !entry.textContent) return;
+  if (entry.attributes &&
+      JSON.stringify(entry.attributes.before) === JSON.stringify(entry.attributes.after)) {
+    entry.attributes = null;
+  }
+  if (!entry.className && !entry.textContent && !entry.attributes) return;
   // Coalesce a run of edits to the same element into one undo step, so
   // dragging a slider is a single undo rather than forty.
   const last = state.undoStack[state.undoStack.length - 1];
   const now = Date.now();
   if (last && last.stableKey === entry.stableKey && last.filePath === entry.filePath &&
-      now - last.at < 700 && !!last.className === !!entry.className && !!last.textContent === !!entry.textContent) {
+      now - last.at < 700 && !!last.className === !!entry.className &&
+      !!last.textContent === !!entry.textContent && !!last.attributes === !!entry.attributes) {
     if (entry.className) last.className.after = entry.className.after;
     if (entry.textContent) last.textContent.after = entry.textContent.after;
+    if (entry.attributes) {
+      // The oldest before wins; the newest after wins.
+      last.attributes.before = { ...entry.attributes.before, ...last.attributes.before };
+      last.attributes.after = { ...last.attributes.after, ...entry.attributes.after };
+    }
     last.at = now;
   } else {
     state.undoStack.push({ ...entry, at: now });
@@ -1359,6 +1396,7 @@ async function applyHistory(entry, direction) {
   };
   if (entry.className) payload.className = direction === 'undo' ? entry.className.before : entry.className.after;
   if (entry.textContent) payload.textContent = direction === 'undo' ? entry.textContent.before : entry.textContent.after;
+  if (entry.attributes) payload.attributes = direction === 'undo' ? entry.attributes.before : entry.attributes.after;
   try {
     if (state.currentFilePath !== entry.filePath) await loadFile(entry.filePath);
     await api('POST', '/update', payload);
@@ -1906,15 +1944,19 @@ function renderInspector() {
       This element's classes come from an expression Framelab will not rewrite
       (a ternary, a variable, or a call it does not recognise). Editing it here
       could change behaviour it cannot see, so it stays read-only.
-      <br/><br/>Text content and layer navigation still work.`;
+      <br/><br/>Text content, attributes and layer navigation still work.`;
     host.appendChild(msg);
     host.appendChild(renderTextSection(el));
+    const lockedAttrs = renderAttrSection(el);
+    if (lockedAttrs) host.appendChild(lockedAttrs);
     renderClassNameFoot();
     return;
   }
 
   host.appendChild(renderVariantBar(el));
   host.appendChild(renderTextSection(el));
+  const attrSection = renderAttrSection(el);
+  if (attrSection) host.appendChild(attrSection);
 
   host.appendChild(sectionEl('layout', 'Layout', (body) => {
     body.appendChild(row('Display', makeSegmented('display', [
@@ -2309,6 +2351,90 @@ function renderTextSection(el) {
   return wrap;
 }
 
+// Which attributes an element of this tag plausibly wants, shown even when
+// absent so there is a field to type into. Anything else on the allowlist
+// that is already present on the element is shown too.
+const ATTR_FIELDS = {
+  img: ['src', 'alt'],
+  Image: ['src', 'alt'],
+  a: ['href', 'target'],
+  Link: ['href'],
+  input: ['placeholder'],
+  textarea: ['placeholder'],
+  iframe: ['src', 'title'],
+  video: ['src'],
+  audio: ['src'],
+  source: ['src'],
+};
+const ATTR_PLACEHOLDERS = {
+  src: '/image.png or https://…',
+  href: '/path or https://…',
+  alt: 'describe the image',
+  target: '_blank',
+  rel: 'noopener',
+  placeholder: 'placeholder text',
+  title: 'tooltip text',
+  'aria-label': 'label for screen readers',
+};
+
+function renderAttrSection(el) {
+  const suggested = ATTR_FIELDS[el.tagName] || [];
+  const present = el.attrs || [];
+  const names = [...suggested];
+  for (const a of present) if (!names.includes(a.name)) names.push(a.name);
+  if (!names.length) return null;
+
+  return sectionEl('attributes', 'Attributes', (body) => {
+    for (const name of names) {
+      const attr = present.find((a) => a.name === name);
+      const locked = !!attr && attr.kind === 'expression';
+
+      const wrap = document.createElement('div');
+      wrap.className = 'field';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.spellcheck = false;
+      input.dataset.attr = name;
+      wrap.appendChild(input);
+
+      if (locked) {
+        // src={heroImage} is someone's import; show that it exists, not a lie.
+        input.value = '{…}';
+        input.disabled = true;
+        input.title =
+          `${name} is set from an expression (a variable or an import), so it is edited in your editor.`;
+      } else {
+        const current = attr && attr.value != null ? String(attr.value) : '';
+        input.value = current;
+        input.placeholder = ATTR_PLACEHOLDERS[name] || name;
+        input.addEventListener('focus', () => input.select());
+        // An empty field removes the attribute; undo brings it back.
+        const commit = () => {
+          const v = input.value;
+          if (v === current) return;
+          queueAttr(name, v === '' ? null : v);
+        };
+        input.addEventListener('change', commit);
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { commit(); input.blur(); }
+          if (e.key === 'Escape') { input.value = current; input.blur(); }
+        });
+      }
+
+      const r = row(name, wrap);
+      r.classList.add('attr-row');
+      const label = r.querySelector('label');
+      if (label) {
+        label.title = name;
+        if (locked) {
+          label.innerHTML = `${escapeHtml(name)} <span class="lock" title="Set from an expression">${ICONS.lock}</span>`;
+        }
+      }
+      body.appendChild(r);
+    }
+  });
+}
+
 function renderClassNameFoot() {
   const el = state.selected;
   const foot = $('classname-foot');
@@ -2366,6 +2492,12 @@ function agentContextFor(el) {
     lines.push('Note: this className is a dynamic expression, so it needs a careful hand edit.');
   }
   if (el.textContent) lines.push(`Text: ${JSON.stringify(el.textContent)}`);
+  const attrs = el.attrs || [];
+  if (attrs.length) {
+    const shown = attrs.map((a) =>
+      a.kind === 'expression' ? `${a.name}={…} (expression)` : `${a.name}=${JSON.stringify(a.value)}`);
+    lines.push(`Attributes: ${shown.join(', ')}`);
+  }
   const prefix = currentVariants().join(':');
   if (prefix) lines.push(`I am editing the ${prefix}: variant, so target that breakpoint/state.`);
   const variants = (el.props && el.props.variants || []).filter(Boolean);
@@ -2538,6 +2670,10 @@ function autoCommitMessage(kind, ctx) {
     case 'text': {
       const t = (ctx.text || '').replace(/\s+/g, ' ').trim();
       return `text${fileTag}:${where} → ${JSON.stringify(t.length > 40 ? t.slice(0, 40) + '…' : t)}`;
+    }
+    case 'attr': {
+      const names = Object.keys(ctx.attrs || {});
+      return `attr${fileTag}:${where} ${names.join(', ') || 'attributes'}`;
     }
     case 'move': return `move${fileTag}:${where} ${ctx.position} ${ctx.targetTag}@L${ctx.targetLine}`;
     case 'delete': return `remove${fileTag}:${where}`;

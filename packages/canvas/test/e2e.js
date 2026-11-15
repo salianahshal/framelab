@@ -41,6 +41,9 @@ export default function Page({ items }) {
         <p className="mt-3 text-zinc-500 border-t border-dashed border-zinc-200 pt-3">
           Edit any element and watch the source update.
         </p>
+        <a className="mt-2 inline-block text-sm text-brand" href="/docs" target="_blank">
+          Read the docs
+        </a>
         <div className="mt-6 flex items-center gap-3">
           <button className={\`px-4 py-2 rounded-lg bg-brand text-white \${focusRing}\`}>
             Primary
@@ -462,6 +465,37 @@ async function main() {
     check('undo removes the copy byte for byte',
       fs.readFileSync(pageFile, 'utf8') === beforeDup,
       fs.readFileSync(pageFile, 'utf8') === beforeDup ? '' : 'file differs');
+  }
+
+  // ---- 7e. Attributes: content and destination, deterministically ----
+  const linkEl = snap.elements.find((e) => e.tagName === 'a');
+  if (linkEl) {
+    const beforeAttr = fs.readFileSync(pageFile, 'utf8');
+    await frame.click(`[data-framelab-id="${linkEl.framelabId.replace(/"/g, '\\"')}"]`);
+    await new Promise((r) => setTimeout(r, 700));
+
+    const hrefInput = await page.$('input[data-attr="href"]');
+    check('the inspector shows an href field for a link', !!hrefInput);
+    if (hrefInput) {
+      const shown = await page.evaluate((n) => n.value, hrefInput);
+      check('the href field shows the current value', shown === '/docs', shown);
+
+      await hrefInput.click({ clickCount: 3 });
+      await page.keyboard.type('/changed');
+      await page.keyboard.press('Enter');
+      await new Promise((r) => setTimeout(r, 1000));
+      const afterHref = fs.readFileSync(pageFile, 'utf8');
+      check('editing href writes to the source', afterHref.includes('href="/changed"'),
+        (afterHref.match(/<a[\s\S]{0,80}/) || [''])[0]);
+      check('the className and target survive the attribute edit',
+        afterHref.includes('text-brand') && afterHref.includes('target="_blank"'), '');
+
+      await page.evaluate(() => document.getElementById('undo-btn').click());
+      await new Promise((r) => setTimeout(r, 1100));
+      check('undo restores the attribute byte for byte',
+        fs.readFileSync(pageFile, 'utf8') === beforeAttr,
+        fs.readFileSync(pageFile, 'utf8') === beforeAttr ? '' : 'file differs');
+    }
   }
 
   // ---- 8. Keyboard: parent selection and deselect ----

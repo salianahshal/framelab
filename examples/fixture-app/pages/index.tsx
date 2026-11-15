@@ -123,7 +123,7 @@ export default function Home() {
 
       <footer className="mt-12 flex items-center justify-between border-t border-offgray-900 pt-6">
         <span className="text-sm text-offgray-600">Fixture app</span>
-        <a className="text-sm text-offgray-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" href="#start">Docs</a>
+        <a className="text-sm text-offgray-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" href="#start" target="_blank" rel="noopener">Docs</a>
       </footer>
     </main>
   );

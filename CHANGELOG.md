@@ -6,10 +6,45 @@ packages, so one entry covers `framelab`, `@framelab/server`,
 
 ## Unreleased
 
-Found by running Framelab against a real Next.js + Tailwind v4 + shadcn/ui
-application for the first time, rather than against its own fixtures.
+### Attribute editing
+
+Select an image and the inspector shows its `src` and `alt`; a link shows
+`href` and `target`; an input shows its `placeholder`. Typing a new value
+lands in the source like any other edit, clearing the field removes the
+attribute, and `⌘Z` restores it — the write replaces the value's bytes and
+nothing else.
+
+The same refusal posture as classNames applies. Only attributes that carry
+content or destination are on the allowlist (`src`, `href`, `alt`, `title`,
+`placeholder`, `aria-label`, `target`, `rel`); `onClick`, `value`, `id` and
+the rest of the behaviour-carrying surface are refused by name, and an
+expression value like `src={heroImage}` is shown locked instead of being
+overwritten, because that is an import, not a string.
+
+- Over MCP this is `update_attribute`, with the current values reported by
+  `get_element` and `get_selection` under `attrs`, so an agent can swap an
+  image or retarget a link without touching anything else on the line.
+- `/update` takes an `attributes` patch (`{ "src": "/new.png", "alt": null }`)
+  alongside `edits` and `textContent`, and the element payloads in snapshots
+  and `/selection` carry `attrs`.
+
+Found by the landscape research: no competing tool documents attribute
+editing at all — their element-to-source loops stop at styles and text.
+
+### Docs
+
+The README now shows the product before it explains it: it opens on the diff
+a padding drag produces, walks the quick start and the editing loop step by
+step, and draws the architecture and the MCP handshake as diagrams GitHub
+renders instead of ASCII art. The editable surfaces (styles, text,
+attributes, structure, drift) each have their own section, the MCP tools are
+grouped by what they're for, and the development/fixture detail is folded
+away for people who aren't working on Framelab itself. No facts changed.
 
 ### Fixed
+
+Found by running Framelab against a real Next.js + Tailwind v4 + shadcn/ui
+application for the first time, rather than against its own fixtures.
 
 - The startup diagnostic reported a fully tagged app as having nothing to
   edit, whenever the app redirected. Auth middleware, locale prefixes and

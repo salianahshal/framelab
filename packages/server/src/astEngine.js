@@ -20,6 +20,14 @@ const CLASS_HELPERS = new Set([
   'cn', 'clsx', 'classnames', 'classNames', 'cx', 'twMerge', 'twJoin', 'tw', 'cva',
 ]);
 
+// Attributes beyond className that can be edited without guessing at
+// behaviour: content and destination, never wiring. An allowlist, because
+// `onClick`, `value`, `id`, `key` and friends change what the app *does* —
+// rewriting those from a canvas is exactly the kind of edit Framelab refuses.
+const EDITABLE_ATTRS = new Set([
+  'src', 'href', 'alt', 'title', 'placeholder', 'aria-label', 'target', 'rel',
+]);
+
 const EXPR_PLACEHOLDER = /__FRAMELAB_EXPR_(\d+)__/g;
 function placeholderFor(i) {
   return `__FRAMELAB_EXPR_${i}__`;
@@ -226,6 +234,71 @@ function isEditableKind(kind) {
 }
 
 // ---------------------------------------------------------------------------
+// Attribute surface
+// ---------------------------------------------------------------------------
+//
+// The same idea as the class-string surface, for the allowlisted attributes:
+// a static value plus the knowledge of how to write an edited one back. Only
+// literal strings are editable — `src={heroImage}` is someone's import and
+// `href={routes.home}` is someone's routing table, so both stay read-only.
+
+function jsxAttrName(attr) {
+  if (!attr.name) return null;
+  if (attr.name.type === 'JSXNamespacedName') {
+    return `${attr.name.namespace.name}:${attr.name.name.name}`;
+  }
+  return attr.name.name;
+}
+
+function findJsxAttr(node, name) {
+  for (const attr of node.attributes) {
+    if (attr.type !== 'JSXAttribute') continue;
+    if (jsxAttrName(attr) === name) return attr;
+  }
+  return null;
+}
+
+function attributeSurface(attr) {
+  if (!attr.value) return { kind: 'boolean', value: null, node: null };
+  if (attr.value.type === 'StringLiteral') {
+    return { kind: 'string', value: attr.value.value, node: attr.value, context: 'jsx-attr' };
+  }
+  if (attr.value.type === 'JSXExpressionContainer') {
+    const expr = attr.value.expression;
+    if (expr.type === 'StringLiteral') {
+      return { kind: 'string', value: expr.value, node: expr, context: 'js' };
+    }
+    if (expr.type === 'TemplateLiteral' && expr.expressions.length === 0) {
+      const q = expr.quasis[0];
+      return {
+        kind: 'string',
+        value: q.value.cooked != null ? q.value.cooked : q.value.raw,
+        node: expr,
+        context: 'js',
+      };
+    }
+  }
+  return { kind: 'expression', value: null, node: attr.value };
+}
+
+function collectEditableAttrs(node) {
+  const out = [];
+  for (const attr of node.attributes) {
+    if (attr.type !== 'JSXAttribute') continue;
+    const name = jsxAttrName(attr);
+    if (!name || !EDITABLE_ATTRS.has(name)) continue;
+    const surface = attributeSurface(attr);
+    out.push({
+      name,
+      value: surface.value,
+      kind: surface.kind,
+      editable: surface.kind !== 'expression',
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
 
@@ -377,6 +450,7 @@ function extractElements(filePath, sourceOverride) {
         selfClosing: !!opening.selfClosing,
         textContent: text.value,
         textKind: text.kind,
+        attrs: collectEditableAttrs(opening),
       });
     },
   });
@@ -507,6 +581,88 @@ function updateClassName(filePath, framelabId, newClassName, opts) {
     bytesBefore: code.length,
     bytesAfter: updated.length,
   };
+}
+
+function getAttributes(filePath, framelabId, opts) {
+  const found = findElementByFramelabId(filePath, framelabId, undefined, opts);
+  if (!found) return { found: false };
+  return {
+    found: true,
+    tagName: getTagName(found.node),
+    attributes: collectEditableAttrs(found.node),
+  };
+}
+
+/**
+ * Set, replace, or remove (value === null) one allowlisted attribute.
+ *
+ * The write is byte-local: an existing string value is replaced in place, a
+ * new attribute lands right after the tag name, and a removed one takes the
+ * whitespace that introduced it along. Expression values are refused, not
+ * guessed at, exactly as dynamic classNames are.
+ */
+function updateAttribute(filePath, framelabId, name, value, opts) {
+  if (!EDITABLE_ATTRS.has(name)) {
+    return {
+      ok: false,
+      reason: 'attribute-not-editable',
+      detail:
+        `"${name}" is not on Framelab's attribute allowlist ` +
+        `(${[...EDITABLE_ATTRS].join(', ')}). Attributes that carry behaviour ` +
+        'are edited in the source, not from the canvas.',
+    };
+  }
+
+  const code = readSource(filePath);
+  const found = findElementByFramelabId(filePath, framelabId, code, opts);
+  if (!found) return { ok: false, reason: 'element-not-found' };
+
+  const attr = findJsxAttr(found.node, name);
+
+  if (value === null || value === undefined) {
+    if (!attr) return { ok: true, noChange: true, previous: null, next: null };
+    const surface = attributeSurface(attr);
+    // Take the whitespace that introduced the attribute with it, so neither a
+    // doubled space nor a blank continuation line is left behind.
+    let start = attr.start;
+    let i = start - 1;
+    while (i >= 0 && /\s/.test(code[i])) i--;
+    start = i + 1;
+    const updated = code.slice(0, start) + code.slice(attr.end);
+    const written = writeChecked(filePath, code, updated);
+    if (!written.ok) return written;
+    return { ok: true, previous: surface.value, next: null, removed: true };
+  }
+
+  const next = String(value);
+
+  if (!attr) {
+    const insertAt = found.node.name.end;
+    const updated =
+      code.slice(0, insertAt) + ` ${name}=${jsxAttributeLiteral(next)}` + code.slice(insertAt);
+    const written = writeChecked(filePath, code, updated);
+    if (!written.ok) return written;
+    return { ok: true, previous: null, next, added: true };
+  }
+
+  const surface = attributeSurface(attr);
+  if (surface.kind === 'expression') {
+    return { ok: false, reason: 'attribute-not-static' };
+  }
+
+  let updated;
+  if (surface.kind === 'boolean') {
+    updated =
+      code.slice(0, attr.start) + `${name}=${jsxAttributeLiteral(next)}` + code.slice(attr.end);
+  } else {
+    const literal =
+      surface.context === 'jsx-attr' ? jsxAttributeLiteral(next) : JSON.stringify(next);
+    updated = code.slice(0, surface.node.start) + literal + code.slice(surface.node.end);
+  }
+
+  const written = writeChecked(filePath, code, updated);
+  if (!written.ok) return written;
+  return { ok: true, previous: surface.value, next };
 }
 
 function getTextContent(filePath, framelabId, opts) {
@@ -945,6 +1101,8 @@ module.exports = {
   updateClassName,
   getTextContent,
   updateTextContent,
+  getAttributes,
+  updateAttribute,
   moveElement,
   deleteElement,
   insertElement,
@@ -957,4 +1115,5 @@ module.exports = {
   rebuildTemplate,
   isEditableKind,
   CLASS_HELPERS,
+  EDITABLE_ATTRS,
 };

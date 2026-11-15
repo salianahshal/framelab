@@ -243,6 +243,35 @@ function buildTools(rootDir) {
       },
     },
     {
+      name: 'update_attribute',
+      description:
+        'Set, replace, or remove one attribute on an element: src, href, alt, title, ' +
+        'placeholder, aria-label, target, rel. Pass value null to remove the attribute.\n\n' +
+        'The write is byte-surgical: an existing string value is replaced in place, a new ' +
+        'attribute is added after the tag name, and nothing else in the file moves. Use it ' +
+        'to swap an image, retarget a link, or fix alt text — get_element and get_selection ' +
+        'both report the current values under `attrs`.\n\n' +
+        'Only this allowlist is editable. Attributes that carry behaviour (onClick, value, ' +
+        'id, ref, …) are refused, and so is a value that is an expression like ' +
+        'src={heroImage} — that is someone\'s import, not a string to overwrite.',
+      inputSchema: {
+        type: 'object',
+        required: ['framelabId', 'name', 'value'],
+        properties: {
+          framelabId: { type: 'string', description: 'From find_elements or get_selection' },
+          name: {
+            type: 'string',
+            enum: ['src', 'href', 'alt', 'title', 'placeholder', 'aria-label', 'target', 'rel'],
+            description: 'The attribute to edit',
+          },
+          value: {
+            type: ['string', 'null'],
+            description: 'The new value, or null to remove the attribute',
+          },
+        },
+      },
+    },
+    {
       name: 'move_sibling',
       description:
         'Reorder JSX elements within the same parent (e.g., swap two cards). Only same-parent ' +
@@ -581,6 +610,35 @@ function buildHandlers(rootDir) {
       };
     },
 
+    update_attribute: async ({ framelabId, name, value }) => {
+      const filePath = filePathFromFramelabId(framelabId);
+      const next = value === null || value === undefined ? null : String(value);
+      const result = ast.updateAttribute(filePath, framelabId, name, next);
+      if (!result.ok) {
+        if (result.reason === 'attribute-not-editable') {
+          throw new Error(result.detail || `"${name}" is not an editable attribute.`);
+        }
+        if (result.reason === 'attribute-not-static') {
+          throw new Error(
+            `The ${name} attribute is an expression Framelab will not overwrite ` +
+            '(a variable, an import, or a call). Edit it in the source directly.'
+          );
+        }
+        throw new Error(`Update failed: ${result.reason}`);
+      }
+      lastWriteAt = Date.now();
+      return {
+        ok: true,
+        file: relPathFrom(rootDir, filePath),
+        name,
+        previous: result.previous === undefined ? null : result.previous,
+        next: result.next === undefined ? null : result.next,
+        removed: !!result.removed,
+        added: !!result.added,
+        noChange: !!result.noChange,
+      };
+    },
+
     move_sibling: async ({ sourceId, targetId, position }) => {
       const filePath = filePathFromFramelabId(sourceId);
       const result = ast.moveElement(filePath, sourceId, targetId, position);
@@ -898,8 +956,8 @@ Cursor, or any MCP-aware client like:
   }
 
 Tools exposed: list_files, find_elements, get_element,
-list_design_tokens, update_styles, update_text, move_sibling, delete_element,
-restore_element, commit, get_diff, snapshot.
+list_design_tokens, update_styles, update_text, update_attribute,
+move_sibling, delete_element, restore_element, commit, get_diff, snapshot.
 `);
 }
 

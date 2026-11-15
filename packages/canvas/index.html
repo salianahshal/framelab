@@ -503,6 +503,11 @@
       flex: 0 0 52px; font-size: 11px; color: var(--text3);
       user-select: none; white-space: nowrap;
     }
+    .row.attr-row > label {
+      flex-basis: 68px; overflow: hidden; text-overflow: ellipsis;
+    }
+    .row > label .lock { color: var(--text3); }
+    .row > label .lock svg { display: inline-block; vertical-align: -1px; }
     .row.scrub > label { cursor: ew-resize; }
     .row.scrub > label:hover { color: var(--text); }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

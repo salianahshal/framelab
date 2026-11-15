@@ -207,6 +207,76 @@ async function main() {
     assert.ok(fs.readFileSync(file, 'utf8').includes('opacity-50'));
   });
 
+  console.log('\n=== attribute updates ===');
+
+  const heroFile = path.join(root, 'Hero.tsx');
+  fs.writeFileSync(
+    heroFile,
+    'export default ({logo}) => (\n' +
+    '  <div className="p-4">\n' +
+    '    <img src="/old.png" alt="Old" className="w-full" />\n' +
+    '    <a href="/home">Home</a>\n' +
+    '    <img src={logo} alt="Logo" />\n' +
+    '  </div>\n' +
+    ');\n',
+    'utf8'
+  );
+
+  await test('an attributes patch sets and removes in one request', async () => {
+    const snap = await request(port, 'GET', `/snapshot?filePath=${encodeURIComponent(heroFile)}`);
+    const img = snap.body.elements.find((e) => e.tagName === 'img');
+    const res = await request(port, 'POST', '/update', {
+      filePath: heroFile,
+      elementId: img.framelabId,
+      stableKey: img.stableKey,
+      attributes: { src: '/new.png', alt: null },
+    });
+    assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+    assert.strictEqual(res.body.applied.attributes.src, '/new.png');
+    assert.strictEqual(res.body.applied.previousAttributes.src, '/old.png');
+    assert.strictEqual(res.body.applied.previousAttributes.alt, 'Old');
+    const after = fs.readFileSync(heroFile, 'utf8');
+    assert.ok(after.includes('src="/new.png"'), after);
+    assert.ok(!after.includes('alt="Old"'), after);
+    assert.ok(after.includes('className="w-full"'), `className damaged:\n${after}`);
+  });
+
+  await test('the snapshot reports attrs so the inspector can render them', async () => {
+    const snap = await request(port, 'GET', `/snapshot?filePath=${encodeURIComponent(heroFile)}`);
+    const a = snap.body.elements.find((e) => e.tagName === 'a');
+    assert.deepStrictEqual(a.attrs, [{ name: 'href', value: '/home', kind: 'string', editable: true }]);
+    const dynamicImg = snap.body.elements.filter((e) => e.tagName === 'img')
+      .find((e) => e.attrs.some((at) => at.kind === 'expression'));
+    assert.ok(dynamicImg, 'expression-valued src not reported');
+  });
+
+  await test('an expression attribute value is refused with its reason', async () => {
+    const snap = await request(port, 'GET', `/snapshot?filePath=${encodeURIComponent(heroFile)}`);
+    const dynamicImg = snap.body.elements.filter((e) => e.tagName === 'img')
+      .find((e) => e.attrs.some((at) => at.kind === 'expression'));
+    const res = await request(port, 'POST', '/update', {
+      filePath: heroFile,
+      elementId: dynamicImg.framelabId,
+      stableKey: dynamicImg.stableKey,
+      attributes: { src: '/static.png' },
+    });
+    assert.strictEqual(res.status, 409, JSON.stringify(res.body));
+    assert.strictEqual(res.body.error, 'attribute-not-static');
+  });
+
+  await test('attributes off the allowlist are refused at the endpoint too', async () => {
+    const snap = await request(port, 'GET', `/snapshot?filePath=${encodeURIComponent(heroFile)}`);
+    const a = snap.body.elements.find((e) => e.tagName === 'a');
+    const res = await request(port, 'POST', '/update', {
+      filePath: heroFile,
+      elementId: a.framelabId,
+      stableKey: a.stableKey,
+      attributes: { onClick: 'evil()' },
+    });
+    assert.strictEqual(res.status, 409, JSON.stringify(res.body));
+    assert.strictEqual(res.body.error, 'attribute-not-editable');
+  });
+
   console.log('\n=== selection (agent context) ===');
 
   await test('with nothing selected the answer says so', async () => {

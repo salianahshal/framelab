@@ -129,6 +129,7 @@ the model guess at class strings.
 | `list_design_tokens` | Your design-system tokens (colors, spacing, etc.) |
 | `update_styles` | Edit Tailwind classes, base or per-variant |
 | `update_text` | Replace an element's text content |
+| `update_attribute` | Set, replace or remove `src`, `href`, `alt`, `title`, `placeholder`, `aria-label`, `target`, `rel` |
 | `move_sibling` | Reorder siblings (same parent only) |
 | `duplicate_element` | Copy an element in as its next sibling |
 | `find_drift` | Hardcoded values a project token already covers |
