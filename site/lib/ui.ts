@@ -10,6 +10,7 @@ export const REPO = 'https://github.com/salianahshal/framelab';
 
 export const navLinks = [
   { label: 'Features', href: '/#features' },
+  { label: 'Agents', href: '/#agents' },
   { label: 'Changelog', href: '/changelog' },
   { label: 'Install', href: '/#install' },
   { label: 'GitHub', href: REPO },
