@@ -180,7 +180,7 @@ export default function Home() {
         <title>Framelab</title>
         <meta
           name="description"
-          content="Click any element in your running Next.js app and edit its styles, text and attributes. Framelab writes the change back to your source as your own design tokens, with a diff you review — and gives your coding agent the same guardrails over MCP."
+          content="Make small UI changes by hand instead of prompting for them. Click an element in your running Next.js app, adjust it, and Framelab writes your own design tokens to your source, with a diff you review. Your coding agent gets the same guardrails over MCP."
         />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
@@ -220,18 +220,18 @@ export default function Home() {
                 <Eyebrow>Visual editor · Next.js + Tailwind</Eyebrow>
 
                 <h1 className="mt-6 text-[2.5rem] font-medium leading-[1.02] tracking-[-0.03em] text-white sm:text-6xl md:text-7xl">
-                  Edit your UI{' '}
-                  <span className="font-serif italic tracking-[-0.01em] text-cream-100">
-                    where it lives.
+                  Don&rsquo;t prompt{' '}
+                  <span className="whitespace-nowrap font-serif italic tracking-[-0.01em] text-cream-100">
+                    for padding.
                   </span>
                 </h1>
 
                 <p className="mt-7 max-w-xl text-[17px] leading-relaxed text-offgray-300">
-                  Framelab runs next to your dev server. Click any element —
-                  restyle it, rewrite its text, swap its <code className="font-mono text-[15px] text-offgray-100">src</code> —
-                  and the change is written straight back into your source file
-                  as your own design tokens, with a diff you review before you
-                  keep it. No cloud, no sandbox, no copy-paste step.
+                  Click an element in your running Next.js app and drag its
+                  padding until it looks right. Framelab steps through your own
+                  design tokens and writes <code className="whitespace-nowrap font-mono text-[15px] text-offgray-100">p-gutter</code> to
+                  your source file. No model runs, and the diff is there to
+                  review, revert or commit.
                 </p>
 
                 <div className="mt-10 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
@@ -251,6 +251,10 @@ export default function Home() {
                     <span className="sr-only"> (opens in a new tab)</span>
                   </a>
                 </div>
+
+                <p className="mt-6 font-mono text-[12px] text-offgray-400">
+                  No account. No telemetry. Works alongside your coding agent.
+                </p>
               </div>
             </section>
 

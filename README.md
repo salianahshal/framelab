@@ -496,9 +496,11 @@ exercises the click runtime in isolation.
 ### The website
 
 [`site`](site) is framelab.dev. It is an ordinary Next.js app and not part of
-the npm workspace, so a root `npm install` doesn't touch it:
+the npm workspace, so it needs its own install on top of the root one (the
+Babel plugin it loads from `packages/` gets its dependencies from the root):
 
 ```sh
+npm install                             # once, at the root
 cd site && npm install && npm run dev   # port 3134
 ```
 

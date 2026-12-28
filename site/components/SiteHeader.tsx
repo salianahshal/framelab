@@ -47,7 +47,9 @@ export default function SiteHeader({ cta = '/#install' }: { cta?: string }) {
 
         <ul className="flex items-center">
           {navLinks.map((link) => (
-            <li key={link.label}>
+            // Below md the bar only has room for the links that lead somewhere
+            // scrolling won't: sections of the landing page wait for the space.
+            <li key={link.label} className={link.href.startsWith('/#') ? 'hidden md:block' : undefined}>
               <NavLink
                 href={link.href}
                 className={`flex min-h-[44px] items-center px-3 font-mono text-[12px] tracking-tight text-offgray-400 transition-colors duration-150 hover:text-white motion-reduce:transition-none ${focusRing}`}
