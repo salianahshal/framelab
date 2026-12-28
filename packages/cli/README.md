@@ -21,7 +21,7 @@ Click any element in your running app, adjust its Tailwind classes visually, and
 Framelab writes the change straight back into your source — byte-surgical AST
 edits, no formatting churn, no cloud round-trip.
 
-- **Local only.** No account, no upload, no sandbox. The CLI talks to your dev
+- **Local only.** No account, no upload, no telemetry. The CLI talks to your dev
   server on localhost and edits files in place.
 - **Byte-surgical diffs.** Only the `className` value changes. Formatting,
   comments, and import order survive untouched.

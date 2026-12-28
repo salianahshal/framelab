@@ -24,7 +24,7 @@ and you see the diff before you keep it.
 
 ---
 
-You drag a padding handle until the hero looks right. Framelab doesn't write
+You drag the padding value until the hero looks right. Framelab doesn't write
 the pixel value you landed on — it recognises `28px` as your `gutter` token
 and edits the real file:
 
@@ -101,8 +101,9 @@ agent, it gets the same validated path over MCP, so it cannot invent
 
 **🏠 Local only**
 
-No account, no upload, no sandbox. The sync server binds to loopback and
-refuses cross-origin requests and paths outside your project.
+No account, no upload, no telemetry. Framelab contacts nothing outside your
+machine. The sync server binds to loopback and refuses cross-origin requests
+and paths outside your project.
 
 </td>
 </tr>
@@ -163,6 +164,11 @@ back into the `className` shape your code already uses:
 | `className={clsx(…)}` / `twMerge(…)` / `cva(…)` | ✅ |
 | `className={a ? 'p-2' : 'p-4'}` | 🔒 refused, not guessed at |
 | `className={styles.root}` | 🔒 |
+
+Type a size or a colour and Framelab writes the token it belongs to: `28px`
+becomes `gutter`, `#6e56cf` becomes `brand`. Put it in brackets (`[28px]`) to
+keep it literal. If two of your tokens share the value, it is left as you typed
+it rather than guessed at.
 
 Responsive and state styles are first-class: pick `md:` or `hover:` in the
 inspector and the edit lands on that variant, leaving base styles alone.

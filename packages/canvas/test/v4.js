@@ -234,6 +234,17 @@ async function main() {
       /bg-brand-muted/.test(after) && !/bg-\[#/.test(after.split('\n')[4] || ''),
       (after.match(/<article className="([^"]*)"/) || [])[1]);
 
+    // ---- a typed size finds its @theme token too ----
+    const pad = await page.$('.boxmodel input[aria-label="padding top"]');
+    // Centred, or the inspector's sticky bar can sit on top of the field.
+    await pad.evaluate((n) => n.scrollIntoView({ block: 'center' }));
+    await pad.click({ clickCount: 3 });
+    await page.keyboard.type('28px');
+    await page.keyboard.press('Enter');
+    await new Promise((r) => setTimeout(r, 1400));
+    const padded = (fs.readFileSync(pageFile, 'utf8').match(/<article className="([^"]*)"/) || [])[1] || '';
+    check('typing 28px writes the @theme spacing token', padded.split(' ').includes('p-gutter'), padded);
+
     check('no console errors across the session', consoleErrors.length === 0, consoleErrors.join(' | '));
   } finally {
     // Every listener has to go, or the process never exits once the checks

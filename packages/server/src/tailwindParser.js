@@ -937,10 +937,27 @@ function describeScale(prop) {
 
 const ROOT_FONT_PX = 16;
 
+// A see-through colour is not the solid token it shares its channels with, and
+// swapping one for the other changes what renders.
+function isTranslucent(color) {
+  const hex = color.match(/^#(?:[0-9a-f]{3}([0-9a-f])|[0-9a-f]{6}([0-9a-f]{2}))$/);
+  if (hex) return !/^f+$/.test(hex[1] || hex[2]);
+  const fn = color.match(/^[a-z]+\((.*)\)$/);
+  if (!fn) return false;
+  const [channels, slashAlpha] = fn[1].split('/');
+  const alpha = slashAlpha !== undefined ? slashAlpha : channels.split(',')[3];
+  if (alpha === undefined) return false;
+  const n = parseFloat(alpha);
+  // An alpha we cannot read (a var()) might be anything, so it is not a match.
+  if (Number.isNaN(n)) return true;
+  return (alpha.includes('%') ? n / 100 : n) < 1;
+}
+
 function normalizeColor(value) {
   if (!value) return null;
   // Tailwind writes spaces as underscores inside arbitrary values.
   let v = String(value).trim().toLowerCase().replace(/_/g, ' ');
+  if (isTranslucent(v)) return v;
   const rgb = v.match(/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
   if (rgb) {
     return '#' + [1, 2, 3]
@@ -1012,6 +1029,74 @@ function themeEntries(theme, category) {
 }
 
 /**
+ * Every token that renders exactly what `literal` does, best suggestion first.
+ */
+function tokensMatching(prop, literal, theme) {
+  const category = DRIFT_CATEGORY[prop];
+  if (!category) return [];
+  const entries = themeEntries(theme, category);
+  if (category === 'colors') {
+    const target = normalizeColor(literal);
+    return entries.filter((e) => normalizeColor(e.value) === target);
+  }
+  const target = toPixels(literal);
+  if (target === null) return [];
+  return entries.filter((e) => {
+    const px = toPixels(e.value);
+    return px !== null && Math.abs(px - target) < 0.01;
+  });
+}
+
+// `DEFAULT` is the config's spelling of the bare utility: `rounded`, never
+// `rounded-DEFAULT`, which Tailwind does not generate.
+function tokenClassValue(name) {
+  return name === 'DEFAULT' ? '' : name;
+}
+
+// Properties where a token can render something other than the length it holds,
+// so a typed value is left as typed. A font size token sets the line height as
+// well, and Tailwind only added spacing to these min/max scales in 3.4.
+const KEEP_TYPED = new Set(['fontSize', 'minWidth', 'minHeight', 'maxWidth']);
+
+/**
+ * The token a value typed into the canvas belongs to, or the value unchanged.
+ *
+ * Unlike drift, which suggests, this writes without asking. So when several
+ * project tokens share the value (shadcn's `background`, `card` and `popover`
+ * are often all white) it does not pick one: they mean different things and
+ * only one of them is right.
+ */
+function snapToToken(prop, value, theme) {
+  if (!theme || KEEP_TYPED.has(prop) || !isArbitrary(value)) return value;
+  const matches = tokensMatching(prop, String(value).slice(1, -1), theme);
+  if (!matches.length) return value;
+  const category = DRIFT_CATEGORY[prop];
+  const custom = new Set(((theme[category] && theme[category].custom) || [])
+    .map((c) => (typeof c === 'string' ? c : c.name)));
+  const own = matches.filter((m) => custom.has(m.name));
+  if (own.length > 1) return value;
+  return tokenClassValue((own[0] || matches[0]).name);
+}
+
+/** Apply snapToToken to the edits that ask for it with `snap: true`. */
+function snapEdits(edits, theme) {
+  return edits.map((edit) => {
+    if (!edit || !edit.snap) return edit;
+    const { snap, ...rest } = edit;
+    const { prop, value } = rest;
+    if (value && typeof value === 'object') {
+      return {
+        ...rest,
+        value: Object.fromEntries(
+          Object.entries(value).map(([side, v]) => [side, snapToToken(prop, v, theme)])
+        ),
+      };
+    }
+    return { ...rest, value: snapToToken(prop, value, theme) };
+  });
+}
+
+/**
  * Find arbitrary values in a class string that a project token already covers.
  * Returns one entry per token that could be replaced, with the class to use.
  */
@@ -1027,25 +1112,10 @@ function findDrift(className, theme, options) {
     const category = DRIFT_CATEGORY[token.prop];
     if (!category) continue;
 
-    const literal = String(token.value).slice(1, -1);
-    const entries = themeEntries(theme, category);
-    if (!entries.length) continue;
-
-    let match = null;
-    if (category === 'colors') {
-      const target = normalizeColor(literal);
-      match = entries.find((e) => normalizeColor(e.value) === target);
-    } else {
-      const target = toPixels(literal);
-      if (target === null) continue;
-      match = entries.find((e) => {
-        const px = toPixels(e.value);
-        return px !== null && Math.abs(px - target) < 0.01;
-      });
-    }
+    const [match] = tokensMatching(token.prop, String(token.value).slice(1, -1), theme);
     if (!match) continue;
 
-    const body = renderBody(token.prop, match.name, token.side || 'all');
+    const body = renderBody(token.prop, tokenClassValue(match.name), token.side || 'all');
     if (!body) continue;
     const suggestedClass = withVariants(token.variants, token.important, body);
     if (suggestedClass === token.raw) continue;
@@ -1154,6 +1224,7 @@ module.exports = {
   validateEdits,
   findDrift,
   applyDriftFixes,
+  snapEdits,
   toPixels,
   normalizeColor,
   knownValuesFor,

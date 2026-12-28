@@ -388,6 +388,64 @@ test('with no theme there is nothing to compare against', () => {
   assert.deepStrictEqual(tp.findDrift('bg-[#6e56cf]', null), []);
 });
 
+test('a see-through colour is not the solid token', () => {
+  for (const c of ['#6e56cf80', 'rgba(110,86,207,0.5)', 'rgb(110_86_207_/_50%)',
+    'hsl(0_0%_100%_/_0.5)', 'rgb(110_86_207_/_var(--a))']) {
+    assert.deepStrictEqual(tp.findDrift(`bg-[${c}]`, DRIFT_THEME), [], c);
+  }
+  // Fully opaque is the same colour however it is spelled.
+  for (const c of ['#6e56cfff', 'rgba(110,86,207,1)', 'rgb(110_86_207_/_100%)']) {
+    assert.strictEqual((tp.findDrift(`bg-[${c}]`, DRIFT_THEME)[0] || {}).token, 'brand', c);
+  }
+});
+
+test('the DEFAULT step is written as the bare utility', () => {
+  const theme = { borderRadius: { all: ['DEFAULT'], custom: [], values: { DEFAULT: '0.25rem' } } };
+  assert.strictEqual(tp.applyDriftFixes('rounded-[4px] p-2', theme).className, 'rounded p-2');
+});
+
+// ---------------------------------------------------------------------------
+
+console.log('\n=== typed values become tokens ===');
+
+const snap = (prop, value, theme = DRIFT_THEME) =>
+  tp.snapEdits([{ prop, value, variants: [], snap: true }], theme)[0].value;
+
+test('a typed length becomes the token that size, the project name first', () => {
+  assert.strictEqual(snap('gap', '[28px]'), 'gutter');
+  assert.strictEqual(snap('gap', '[1rem]'), '4');
+  assert.strictEqual(snap('borderRadius', '[14px]'), 'card');
+  assert.deepStrictEqual(snap('padding', { top: '[28px]', left: '[13px]', right: null }),
+    { top: 'gutter', left: '[13px]', right: null });
+});
+
+test('a typed colour becomes its token, unless it is see-through', () => {
+  assert.strictEqual(snap('background', '[#6e56cf]'), 'brand');
+  assert.strictEqual(snap('background', '[#6e56cf80]'), '[#6e56cf80]');
+});
+
+test('without the snap flag an arbitrary value is left alone', () => {
+  const edit = { prop: 'gap', value: '[28px]', variants: [] };
+  assert.deepStrictEqual(tp.snapEdits([edit], DRIFT_THEME), [edit]);
+});
+
+test('two project tokens with one value are not chosen between', () => {
+  const theme = { colors: {
+    all: [{ name: 'background', value: '#fff' }, { name: 'card', value: '#fff' }, { name: 'white', value: '#fff' }],
+    custom: ['background', 'card'],
+  } };
+  assert.strictEqual(snap('background', '[#ffffff]', theme), '[#ffffff]');
+});
+
+test('a font size stays as typed, since its token also sets line height', () => {
+  assert.strictEqual(snap('fontSize', '[1.125rem]'), '[1.125rem]');
+});
+
+test('off-scale values and projects with no theme are untouched', () => {
+  assert.strictEqual(snap('gap', '[13px]'), '[13px]');
+  assert.strictEqual(snap('gap', '[28px]', null), '[28px]');
+});
+
 // ---------------------------------------------------------------------------
 
 console.log(`\n${passed}/${passed + failed} parser tests passed`);

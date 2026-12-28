@@ -715,6 +715,7 @@ function createSyncServer(options = {}) {
 
     if (wantsClassName) {
       let nextClassName;
+      let edits = null;
       if (typeof body.className === 'string') {
         nextClassName = body.className;
       } else {
@@ -724,8 +725,10 @@ function createSyncServer(options = {}) {
           return { status: 409, payload: { error: 'className is not a static string' } };
         }
         const opts = themeKeys ? { theme: themeKeys } : undefined;
-        const editList = Array.isArray(body.edits)
-          ? body.edits
+        // A bare `28px` typed in the canvas becomes the token that is 28px.
+        if (Array.isArray(body.edits)) edits = tailwindParser.snapEdits(body.edits, themeKeys);
+        const editList = edits
+          ? edits
           : Object.entries(body.props || {}).map(([prop, value]) => ({
               prop: tailwindParser.PROP_ALIASES[prop] || prop, value, variants: [],
             }));
@@ -741,8 +744,8 @@ function createSyncServer(options = {}) {
             },
           };
         }
-        nextClassName = Array.isArray(body.edits)
-          ? tailwindParser.applyEdits(current.className || '', body.edits, opts)
+        nextClassName = edits
+          ? tailwindParser.applyEdits(current.className || '', edits, opts)
           : tailwindParser.mergeProps(current.className || '', body.props || {}, opts);
       }
 
@@ -764,6 +767,7 @@ function createSyncServer(options = {}) {
         return { status: 409, payload: { error: result.reason, detail: result.detail } };
       }
       applied.className = nextClassName;
+      if (edits) applied.edits = edits;
       applied.previousClassName = result.previous;
     }
 

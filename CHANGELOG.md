@@ -4,7 +4,7 @@ All notable changes to Framelab. Versions are released together across the four
 packages, so one entry covers `framelab`, `@framelab/server`,
 `@framelab/babel-plugin` and `@framelab/canvas`.
 
-## Unreleased
+## 0.5.0
 
 ### Attribute editing
 
@@ -31,6 +31,28 @@ overwritten, because that is an import, not a string.
 Found by the landscape research: no competing tool documents attribute
 editing at all — their element-to-source loops stop at styles and text.
 
+### Typed and dragged values land on your tokens
+
+The README opens on `28px` being written as `gutter`. `fix_drift` did that; the
+canvas did not. Typing `28px` wrote `p-[28px]`, and dragging went from `p-6` to
+`p-7`, because a named token sorted before every number instead of by its size.
+
+- A size, radius or colour typed into the inspector is written as the token it
+  belongs to, with the same matching `fix_drift` uses. `[28px]` in brackets
+  stays literal. When two project tokens share the value, neither is picked.
+  Font sizes stay as typed, because a Tailwind size token also sets the line
+  height.
+- Dragging and the arrow keys step through tokens in order of size. Where your
+  token and a stock step are the same size, the step is yours.
+- A radius typed as `14px` used to write `rounded-14px`, which is not a class.
+
+### Nothing leaves your machine
+
+The canvas loaded its typeface from Google Fonts, so opening it made a request
+to a third party — from a tool that says "local only". Geist now ships inside
+`@framelab/canvas` under the SIL Open Font License, and the canvas looks the
+same offline. A browser check fails if the canvas ever contacts another host.
+
 ### Docs
 
 The README now shows the product before it explains it: it opens on the diff
@@ -39,12 +61,21 @@ step, and draws the architecture and the MCP handshake as diagrams GitHub
 renders instead of ASCII art. The editable surfaces (styles, text,
 attributes, structure, drift) each have their own section, the MCP tools are
 grouped by what they're for, and the development/fixture detail is folded
-away for people who aren't working on Framelab itself. No facts changed.
+away for people who aren't working on Framelab itself.
+
+One correction: the README opened on dragging a padding "handle". What you
+drag is the padding value in the inspector, which steps through your own
+spacing scale.
 
 ### Fixed
 
+- `fix_drift` ignored transparency, so `bg-[#6e56cf80]` was rewritten to a solid
+  `bg-brand`. A see-through colour no longer matches a solid token.
+- `fix_drift` rewrote `rounded-[4px]` as `rounded-DEFAULT`, which Tailwind does
+  not generate. It now writes `rounded`.
+
 Found by running Framelab against a real Next.js + Tailwind v4 + shadcn/ui
-application for the first time, rather than against its own fixtures.
+application for the first time, rather than against its own fixtures:
 
 - The startup diagnostic reported a fully tagged app as having nothing to
   edit, whenever the app redirected. Auth middleware, locale prefixes and

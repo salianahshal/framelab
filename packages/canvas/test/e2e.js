@@ -182,6 +182,17 @@ async function main() {
   });
   page.on('pageerror', (err) => consoleErrors.push('pageerror: ' + err.message));
 
+  // "Local only" is a promise the README makes, so hold the canvas to it. Only
+  // the canvas: what the app in the frame loads is the app's own business.
+  const outsideRequests = [];
+  page.on('request', (req) => {
+    if (req.frame() !== page.mainFrame()) return;
+    const { protocol, hostname, host } = new URL(req.url());
+    if (/^(https?|wss?):$/.test(protocol) && !['localhost', '127.0.0.1'].includes(hostname)) {
+      outsideRequests.push(host);
+    }
+  });
+
   const canvasUrl =
     `http://localhost:${CANVAS_PORT}/?server=${encodeURIComponent('http://localhost:' + API_PORT)}` +
     `&app=${encodeURIComponent('http://localhost:' + APP_PORT)}`;
@@ -196,6 +207,11 @@ async function main() {
 
   // ---- 1. Boot ----
   check('canvas boots without console errors', consoleErrors.length === 0, consoleErrors.join(' | '));
+  const fontsLoaded = await page.evaluate(async () => {
+    const loaded = await Promise.all(['500 12px Geist', '12px "Geist Mono"'].map((f) => document.fonts.load(f)));
+    return loaded.every((faces) => faces.length > 0 && faces.every((face) => face.status === 'loaded'));
+  });
+  check('the bundled typeface loads', fontsLoaded);
   // Open the file so the layer tree has something to show.
   await page.click(`#file-tree [data-file="${pageFile}"]`);
   await new Promise((r) => setTimeout(r, 700));
@@ -498,6 +514,77 @@ async function main() {
     }
   }
 
+  // ---- 7f. The README's opening claim: 28px is written as `gutter` ----
+  const cardEl = snap.elements.find((e) => e.tagName === 'li');
+  if (cardEl) {
+    const beforeTokens = fs.readFileSync(pageFile, 'utf8');
+    await frame.click(`[data-framelab-id="${cardEl.framelabId.replace(/"/g, '\\"')}"]`);
+    await new Promise((r) => setTimeout(r, 700));
+    const classes = () => (fs.readFileSync(pageFile, 'utf8').match(/<li className="([^"]*)"/) || [])[1] || '';
+    const has = (cls) => classes().split(' ').includes(cls);
+    const PADDING = '.boxmodel input[aria-label="padding top"]';
+
+    // Earlier checks leave a responsive tab open; these are about base styles.
+    await page.evaluate(() => [...document.querySelectorAll('.variant-bar .seg button')]
+      .find((b) => b.textContent.trim() === 'Base').click());
+    await new Promise((r) => setTimeout(r, 400));
+
+    // Centred, or the inspector's sticky bar can sit on top of the field.
+    const field = async (selector) => {
+      const input = await page.$(selector);
+      await input.evaluate((n) => n.scrollIntoView({ block: 'center' }));
+      return input;
+    };
+    const typeInto = async (selector, text) => {
+      await (await field(selector)).click({ clickCount: 3 });
+      await page.keyboard.type(text);
+      await page.keyboard.press('Enter');
+      await new Promise((r) => setTimeout(r, 900));
+    };
+    // One step per 6px of travel, upwards to increase.
+    const dragPadding = async (steps) => {
+      const box = await (await field(PADDING)).boundingBox();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y - steps * 6, { steps: 4 });
+      await page.mouse.up();
+      await new Promise((r) => setTimeout(r, 900));
+    };
+
+    await typeInto(PADDING, '28px');
+    check('typing 28px writes the token that is 28px', has('p-gutter'), classes());
+    const shownPadding = await page.$eval(PADDING, (n) => n.value);
+    check('the field then shows the token', shownPadding === 'gutter', shownPadding);
+
+    await typeInto(PADDING, '[28px]');
+    check('typing [28px] in brackets keeps it literal', has('p-[28px]'), classes());
+
+    await typeInto(PADDING, '24px');
+    check('with no project token that size, the stock step is used', has('p-6'), classes());
+    await dragPadding(1);
+    check('dragging up from 24px lands on gutter', has('p-gutter'), classes());
+    await dragPadding(1);
+    check('the next step up is a bigger size, not the same 28px again', has('p-8'), classes());
+    await dragPadding(-2);
+    check('dragging back down passes through gutter to 24px', has('p-6'), classes());
+
+    await typeInto('input[data-prop="background"]', '#6e56cf');
+    check('typing a hex writes the colour token', has('bg-brand'), classes());
+    await typeInto('input[data-prop="background"]', '#6e56cf80');
+    check('a see-through hex is not swapped for the solid token', has('bg-[#6e56cf80]'), classes());
+    await typeInto('input[data-prop="borderRadius"]', '14px');
+    check('typing a radius writes the radius token', has('rounded-card'), classes());
+
+    for (let i = 0; i < 16 && fs.readFileSync(pageFile, 'utf8') !== beforeTokens; i++) {
+      await page.evaluate(() => document.getElementById('undo-btn').click());
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    check('undo walks all of it back byte for byte',
+      fs.readFileSync(pageFile, 'utf8') === beforeTokens);
+  }
+
   // ---- 8. Keyboard: parent selection and deselect ----
   // A reorder clears the selection by design, so pick something again first.
   const pEl = snap.elements.find((e) => e.tagName === 'p');
@@ -529,6 +616,8 @@ async function main() {
       return true;
     } catch { return false; }
   })());
+  check('the canvas contacts nothing outside this machine', outsideRequests.length === 0,
+    [...new Set(outsideRequests)].join(', '));
   check('no console errors during the whole session', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '));
 
   console.log('\n--- final source ---\n' + finalSource);

@@ -400,7 +400,7 @@ const COLOR_PROPS = new Set(['background', 'textColor', 'borderColor', 'shadowCo
 const LENGTH_PROPS = new Set([
   'padding', 'margin', 'gap', 'width', 'height', 'minWidth', 'minHeight',
   'maxWidth', 'maxHeight', 'fontSize', 'lineHeight', 'letterSpacing', 'borderWidth',
-  'top', 'right', 'bottom', 'left', 'inset',
+  'top', 'right', 'bottom', 'left', 'inset', 'borderRadius',
 ]);
 function normalizeForProp(prop, value) {
   if (COLOR_PROPS.has(prop)) return normalizeColorValue(value);
@@ -1209,7 +1209,7 @@ async function flushEdits() {
     });
 
     if (UI.autoCommit) {
-      if (edits.length) await maybeAutoCommit('style', { filePath, tagName: el.tagName, line: el.line, changes: edits });
+      if (edits.length) await maybeAutoCommit('style', { filePath, tagName: el.tagName, line: el.line, changes: applied.edits || edits });
       if (text !== undefined) await maybeAutoCommit('text', { filePath, tagName: el.tagName, line: el.line, text });
       if (hasAttrs) await maybeAutoCommit('attr', { filePath, tagName: el.tagName, line: el.line, attrs });
     }
@@ -1551,17 +1551,29 @@ function renderHistoryButtons() {
 // Controls
 // ---------------------------------------------------------------------------
 
+// Typing `28px` asks for that size, so the server may write the token that is
+// 28px. Typing `[28px]` asks for those exact characters, and gets them.
+function typedBare(rawValue, normalized) {
+  return normalized != null && String(rawValue).trim() !== normalized;
+}
+
 function setProp(prop, rawValue, opts = {}) {
   if (!state.selected) return;
   const value = opts.raw ? rawValue : normalizeForProp(prop, rawValue);
-  queueEdit({ prop, value, variants: currentVariants(), ...(opts.side ? { side: opts.side } : {}) });
+  const snap = !opts.raw && typedBare(rawValue, value);
+  queueEdit({
+    prop, value, variants: currentVariants(),
+    ...(opts.side ? { side: opts.side } : {}),
+    ...(snap ? { snap: true } : {}),
+  });
 }
 
 function setSpacing(prop, patch) {
   if (!state.selected) return;
   const normalized = {};
   for (const [k, v] of Object.entries(patch)) normalized[k] = normalizeLengthValue(v);
-  queueEdit({ prop, value: normalized, variants: currentVariants() });
+  const snap = Object.entries(patch).some(([k, v]) => typedBare(v, normalized[k]));
+  queueEdit({ prop, value: normalized, variants: currentVariants(), ...(snap ? { snap: true } : {}) });
 }
 
 // A text field with an optional token menu. Free text is always allowed, which
@@ -1613,12 +1625,55 @@ function makeField(prop, opts = {}) {
   return wrap;
 }
 
+function lengthToPx(value) {
+  const m = String(value == null ? '' : value).trim().match(/^\[?(-?\d*\.?\d+)(px|rem)\]?$/);
+  return m ? parseFloat(m[1]) * (m[2] === 'rem' ? 16 : 1) : null;
+}
+
+// A token category in the order dragging should walk it: by the size each token
+// resolves to, not by name, so `gutter: 1.75rem` sits between 6 and 8. Where a
+// project token and a stock step are the same size only the project's is kept,
+// or the same pixels would take two steps and the second would lose the token.
+function stepsBySize(category) {
+  const part = TOKENS[category] || {};
+  const values = part.values || {};
+  const custom = new Set(part.custom || []);
+  const sized = [];
+  const unsized = [];
+  for (const name of part.all || []) {
+    const px = lengthToPx(values[name]);
+    if (px === null) unsized.push(name);
+    else sized.push({ name, px });
+  }
+  if (!sized.length) return { names: unsized, sizeOf: () => null };
+  sized.sort((a, b) => a.px - b.px || custom.has(b.name) - custom.has(a.name));
+  const names = sized.filter((t, i) => i === 0 || t.px !== sized[i - 1].px || custom.has(t.name))
+    .map((t) => t.name);
+  const px = new Map(sized.map((t) => [t.name, t.px]));
+  return {
+    names: [...names, ...unsized],
+    sizeOf: (v) => (px.has(String(v)) ? px.get(String(v)) : lengthToPx(v)),
+  };
+}
+
 function stepScaleValue(scale, current, dir) {
-  const list = scale || [];
+  const steps = Array.isArray(scale) ? { names: scale, sizeOf: () => null } : scale;
+  const list = (steps && steps.names) || [];
   const idx = list.indexOf(String(current));
   if (idx >= 0) {
     const next = list[Math.min(list.length - 1, Math.max(0, idx + dir))];
     return next === undefined ? null : next;
+  }
+  // Not a step itself (`[30px]`, or a stock name a project token stands in for),
+  // but its size says which steps it falls between.
+  const size = steps ? steps.sizeOf(current) : null;
+  if (size !== null) {
+    const ahead = list.filter((name) => {
+      const px = steps.sizeOf(name);
+      return px !== null && (dir > 0 ? px > size : px < size);
+    });
+    if (ahead.length) return dir > 0 ? ahead[0] : ahead[ahead.length - 1];
+    return null;
   }
   const n = parseFloat(current);
   if (!Number.isNaN(n)) return String(n + dir);
@@ -1808,7 +1863,7 @@ function makeBoxModel(prop, label) {
       if (e.key === 'Enter') { input.blur(); return; }
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
-        const next = stepScaleValue(TOKENS.spacing.all, input.value, e.key === 'ArrowUp' ? 1 : -1);
+        const next = stepScaleValue(stepsBySize('spacing'), input.value, e.key === 'ArrowUp' ? 1 : -1);
         if (next != null) { input.value = next; commit(next); }
       }
     });
@@ -1827,7 +1882,7 @@ function makeBoxModel(prop, label) {
         last = steps;
         let v = startVal;
         for (let i = 0; i < Math.abs(steps); i++) {
-          v = stepScaleValue(TOKENS.spacing.all, v, steps > 0 ? 1 : -1);
+          v = stepScaleValue(stepsBySize('spacing'), v, steps > 0 ? 1 : -1);
           if (v == null) break;
         }
         if (v != null) { input.value = v; commit(v); }
@@ -2000,7 +2055,7 @@ function renderInspector() {
       ])));
       body.appendChild(row('Gap', makeField('gap', {
         placeholder: '0',
-        scale: () => TOKENS.spacing.all,
+        scale: () => stepsBySize('spacing'),
         menu: () => tokenGroups('spacing'),
       })));
     }
@@ -2021,14 +2076,14 @@ function renderInspector() {
     const grid = document.createElement('div');
     grid.className = 'row-2';
     grid.appendChild(row('W', makeField('width', {
-      placeholder: 'auto', scale: () => TOKENS.spacing.all,
+      placeholder: 'auto', scale: () => stepsBySize('spacing'),
       menu: () => tokenGroups('spacing', [
         { value: 'full', label: 'full' }, { value: 'auto', label: 'auto' },
         { value: 'screen', label: 'screen' }, { value: 'fit', label: 'fit' },
       ]),
     })));
     grid.appendChild(row('H', makeField('height', {
-      placeholder: 'auto', scale: () => TOKENS.spacing.all,
+      placeholder: 'auto', scale: () => stepsBySize('spacing'),
       menu: () => tokenGroups('spacing', [
         { value: 'full', label: 'full' }, { value: 'auto', label: 'auto' },
         { value: 'screen', label: 'screen' }, { value: 'fit', label: 'fit' },
@@ -2049,7 +2104,7 @@ function renderInspector() {
     body.appendChild(row('Color', makeColorField('textColor',
       state.selectedComputed && state.selectedComputed.color)));
     body.appendChild(row('Size', makeField('fontSize', {
-      placeholder: 'base', scale: () => TOKENS.fontSize.all,
+      placeholder: 'base', scale: () => stepsBySize('fontSize'),
       menu: () => tokenGroups('fontSize'),
     })));
     body.appendChild(row('Weight', makeField('fontWeight', {
@@ -2660,7 +2715,7 @@ function autoCommitMessage(kind, ctx) {
     case 'style': {
       const parts = (ctx.changes || []).slice(0, 3).map((c) => {
         const v = c.value == null ? '∅'
-          : (typeof c.value === 'object' ? Object.entries(c.value).filter(([, x]) => x != null).map(([k, x]) => `${k} ${x}`).join(' ') : String(c.value));
+          : (typeof c.value === 'object' ? Object.entries(c.value).filter(([, x]) => x != null).map(([k, x]) => `${k} ${x}`).join(' ') : String(c.value) || 'default');
         const prefix = (c.variants && c.variants.length) ? c.variants.join(':') + ':' : '';
         return `${prefix}${c.prop} → ${v}`;
       });
