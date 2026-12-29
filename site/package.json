@@ -24,5 +24,5 @@
     "tailwindcss": "3.4.6",
     "typescript": "5.4.5"
   },
-  "description": "The framelab.dev website."
+  "description": "The Framelab website, getframelab.vercel.app."
 }

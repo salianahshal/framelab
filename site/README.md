@@ -1,9 +1,13 @@
-# framelab.dev
+# getframelab.vercel.app
 
-The Framelab website. An ordinary Next.js app — not part of the npm workspace,
-so a root `npm install` doesn't touch it.
+The Framelab website, at [getframelab.vercel.app](https://getframelab.vercel.app).
+An ordinary Next.js app — not part of the npm workspace, so it needs its own
+install on top of the root one. The Babel plugin it loads from `packages/` gets
+its dependencies from the root.
 
 ```sh
+npm install      # once, at the repository root
+cd site
 npm install
 npm run dev      # http://localhost:3134
 ```
